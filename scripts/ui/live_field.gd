@@ -916,8 +916,9 @@ func _on_event(e: Dictionary, pv: PlayView) -> void:
 			_pop("FUMBLE!", Color8(255, 70, 60), at, true)
 			_dust.append({f = at, t0 = _now})
 			_shake = 0.25
+		"kick_wind":
+			_act(i, "kick", 0.45)
 		"kick", "punt":
-			_act(i, "kick", 0.5)
 			_kicked = true
 		"fielded":
 			_act(i, "c_high", 0.5)
@@ -1235,17 +1236,17 @@ func _football(g: Gfx, f: Vector2, lift: float, tumble: bool = false, tee: bool 
 	var c := p - Vector2(0, (lift + 0.25) * u * 0.95)
 	var ang := 0.0
 	var frame := 0
+	if _ball_prev != Vector2.INF and (c - _ball_prev).length() > 0.3:
+		_ball_ang = lerp_angle(_ball_ang, (c - _ball_prev).angle(), 0.5)
 	if lift > 0.15:
-		if _ball_prev != Vector2.INF and (c - _ball_prev).length() > 0.3:
-			_ball_ang = lerp_angle(_ball_ang, (c - _ball_prev).angle(), 0.5)
 		ang = rad_to_deg(_ball_ang)
 		if tumble:
 			ang = _now * 680.0                  # end over end
 		else:
 			frame = int(_now * 16.0) % 2       # the spiral
-		_ball_prev = c
 	else:
-		_ball_prev = Vector2.INF
+		ang = rad_to_deg(_ball_ang)            # on the ground: lying along its travel
+	_ball_prev = c
 	_ball_at(g, f, lift, ang, frame, 1.0)
 
 

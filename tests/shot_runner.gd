@@ -355,7 +355,7 @@ func _ready() -> void:
 		_add("meter_good", {stage = 1, ms = 30000.0}); _shot("uk_meter2")
 		_add("meter_good", {stage = 2, ms = 30000.0})
 		for j in 30:
-			_add("wait", 300); _shot("uk_%02d" % j)
+			_add("wait", 110); _shot("uk_%02d" % j)
 		_add("quit", 0)
 		return
 	if OS.get_cmdline_user_args().has("--returns"):

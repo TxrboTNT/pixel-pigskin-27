@@ -473,7 +473,7 @@ func _event(type: String, data: Dictionary = {}) -> void:
 	if who is SimAgent:
 		var act: String = {"throw": "throw", "catch": "catch", "interception": "catch", "juke": "juke", "spin": "spin",
 				"stiff": "stiff", "hurdle": "hurdle", "dive": "dive", "swat": "swat", "hit": "tackle", "pbu": "swat",
-				"drop": "drop", "kick": "kick", "punt": "kick", "fielded": "catch"}.get(type, "")
+				"drop": "drop", "kick_wind": "kick", "fielded": "catch"}.get(type, "")
 		if act != "":
 			who.act = act
 			who.act_t = t
@@ -2183,6 +2183,29 @@ func setup_kick(v: PlayView, kick_kind: String, opts: Dictionary) -> void:
 		holder = null
 
 
+func _punt_blocked(d: SimAgent, p: SimAgent) -> void:
+	kick.blocked = true
+	ball_state = "loose"
+	ball_pos = p.pos + Vector2(rng.randf_range(-3, 3), rng.randf_range(-6, 2))
+	_loose_t = t
+	_event("blocked", {who = d})
+
+
+## Punt protection: a rusher near a blocker is held for a while, or gets off clean. Better
+## blockers hold more often. Each rusher is rolled once.
+func _punt_held(a: SimAgent) -> bool:
+	var st: Dictionary = kick.get("rush", {})
+	kick["rush"] = st
+	if st.has(a):
+		return t < float(st[a])
+	for o in offense:
+		if o.role in ["OL", "PP", "W"] and not o.down and o.pos.distance_to(a.pos) < 2.0:
+			var win := clampf(0.6 + (o.r("PBK") - a.r("PBF")) * 0.008, 0.3, 0.92)
+			st[a] = t + 1.2 if rng.randf() < win else -1.0
+			return t < float(st[a])
+	return false
+
+
 func _kick_brain(a: SimAgent) -> void:
 	var c := _carrier()
 	match a.task:
@@ -2248,6 +2271,8 @@ func _kick_brain(a: SimAgent) -> void:
 			var aim := _kick_target()
 			if c != null and c.off != a.off:
 				_pursue(a, c)
+			elif kind == "PUNT" and _punt_held(a):
+				_steer(a, Vector2.ZERO)
 			else:
 				_go(a, aim)
 		_:
@@ -2268,6 +2293,9 @@ func _kick_ball() -> void:
 		if a.role == "K":
 			k = a
 	var kick_t := 0.9
+	if k != null and not kick.has("wound") and t >= kick_t - KICK_WIND:
+		kick.wound = true
+		_event("kick_wind", {who = k})
 	if t < kick_t:
 		if k != null:
 			_go(k, Vector2(0, -0.3), 0.6)
@@ -2382,16 +2410,21 @@ func _punt_ball() -> void:
 		"held":
 			ball_pos = holder.pos
 			if holder == p:
-				# Blocked if a rusher gets there first.
+				# Blocked if a free rusher gets there first.
 				for d in defense:
-					if d.pos.distance_to(p.pos) < 1.2 and t < kick_t:
-						kick.blocked = true
-						ball_state = "loose"
-						ball_pos = p.pos + Vector2(rng.randf_range(-3, 3), rng.randf_range(-6, 2))
-						_loose_t = t
-						_event("blocked", {who = d})
+					if d.task == "krush" and d.pos.distance_to(p.pos) < 1.2 and t < kick_t and not _punt_held(d):
+						_punt_blocked(d, p)
 						return
+				if not kick.has("wound") and t >= kick_t - KICK_WIND:
+					kick.wound = true
+					_event("kick_wind", {who = p})
 				if t >= kick_t:
+					# A free rusher with a hand up at the moment of the kick.
+					for d in defense:
+						if d.task == "krush" and d.pos.distance_to(p.pos) < 2.5 and not _punt_held(d) \
+								and rng.randf() < clampf(0.06 + (d.r("BSH") - 60) * 0.003, 0.02, 0.25):
+							_punt_blocked(d, p)
+							return
 					var kpw := p.r("KPW")
 					# Gross distance from the line of scrimmage (NFL average ~47).
 					var dist := clampf(rng.randfn(46.0 + (kpw - 85) * 0.45, 5.5), 30.0, 66.0)
@@ -2494,6 +2527,9 @@ func _fg_ball() -> void:
 			ball_pos = holder.pos if holder != null else ball_pos
 			if k != null and t < kick_t:
 				_go(k, (h.pos if h != null else Vector2(0, -7)) + Vector2(-0.6, -0.6), 0.5)
+			if k != null and not kick.has("wound") and t >= kick_t - KICK_WIND:
+				kick.wound = true
+				_event("kick_wind", {who = k})
 			if t >= kick_t:
 				var dist := int(round(goal_y + 10.0 - (h.pos.y if h != null else -7.0)))
 				var blocked := false
@@ -2514,6 +2550,7 @@ func _fg_ball() -> void:
 					to = ball_pos + Vector2(rng.randf_range(-5.0, 5.0), rng.randf_range(-6.0, -2.0))
 				var flight := 1.0 + (to.y - ball_pos.y) / 60.0 if not blocked else 0.8
 				air = {from = ball_pos, to = to, t0 = t, t1 = t + maxf(0.5, flight), kind = "fg"}
+				_event("kick", {who = k})
 				ball_state = "air"
 				holder = null
 				result.good = good
@@ -2546,6 +2583,7 @@ var wait_meter := false
 var kick_input := {}
 
 
+const KICK_WIND := 0.27         # the kicker's plant and swing; the ball leaves at contact
 const METER_SPREAD := 16.0      # full stick = this many yards off the middle
 const FG_AIM := 7.0
 const FG_POSTS := 3.0           # within this of the middle = through the uprights

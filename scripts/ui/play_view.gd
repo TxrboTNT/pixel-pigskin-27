@@ -203,7 +203,7 @@ func setup_kick(k: String, prev: PlayView) -> void:
 				if i < ko.ols.size():
 					actors.append(_actor(true, ko.ols[i], "OL", Vector2(OL_X[i], -0.6)))
 					used.append(ko.ols[i])
-			actors.append(_actor(true, ko.p, "P", Vector2(0, -14)))
+			actors.append(_actor(true, ko.p, "P", Vector2(0, -11)))
 			used.append(ko.p)
 			var pp := _st_players(ko, 1, used, ["SS", "FS", "LB"])
 			for p in pp:
