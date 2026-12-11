@@ -32,6 +32,10 @@ static func show_name(net: String, day: String = "", time: String = "") -> Strin
 		"ESPN": return "MONDAY NIGHT MATCHUP" if day in ["", "MON"] else "PRIMETIME"
 		"PRIME": return "THURSDAY NIGHT KICKOFF" if day in ["", "THU"] else "PRIMETIME"
 		"NETFLIX": return "HOLIDAY SPECIAL"
+	var days := {"SAT": "SATURDAY", "MON": "MONDAY", "THU": "THURSDAY", "FRI": "FRIDAY",
+			"TUE": "TUESDAY", "WED": "WEDNESDAY"}
+	if days.has(day):
+		return "%s %s" % [days[day], "NIGHT" if time.contains("8:") else "SHOWCASE"]
 	return "SUNDAY AFTERNOON"
 
 

@@ -849,7 +849,18 @@ func _fall_of(i: int) -> Array:
 
 
 func _pop(text: String, color: Color, f: Vector2, big: bool = false) -> void:
-	_pops.append({text = text, color = color, f = f, t0 = _now, big = big})
+	# The same word twice in a row (two rushers, a repeated event) shows once, and words
+	# that land near each other stack instead of printing on top of one another.
+	var lift := 0.0
+	for q in _pops:
+		var near: bool = (q.f as Vector2).distance_to(f) < 8.0
+		if q.text == text and near and _now - q.t0 < 0.8:
+			return
+		if near and _now - q.t0 < (1.8 if q.big else 1.3) - 0.25:
+			# Sit one line above where that word is now (they all rise at the same rate).
+			var gap := 1.9 if (big or q.big) else 1.25
+			lift = maxf(lift, float(q.get("lift", 0.0)) + (_now - q.t0) * 0.9 + gap)
+	_pops.append({text = text, color = color, f = f, t0 = _now, big = big, lift = minf(lift, 6.0)})
 
 
 func _on_event(e: Dictionary, pv: PlayView) -> void:
@@ -1101,6 +1112,7 @@ func _draw_pops(g: Gfx) -> void:
 		var y := p.y - (HEIGHT_YD + (1.6 if pp.big else 1.1) + el * 0.9) * u
 		var a := clampf((life - el) / 0.35, 0.0, 1.0)
 		var size: float = (34.0 if pp.big else 19.0) * (1.0 + maxf(0.0, 0.18 - el) * 3.0)
+		y -= float(pp.get("lift", 0.0)) * u
 		var c: Color = pp.color
 		c.a = a
 		Scorebug._t(g, "heavy", size, pp.text, p.x, y, c, 1, 3.0)

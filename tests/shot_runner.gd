@@ -92,33 +92,6 @@ func _ready() -> void:
 			_add("net", n); _add("wait", 250); _shot("b_final_" + n.to_lower())
 		_add("quit", 0)
 		return
-	var intro_arg := ""
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--intro"):
-			intro_arg = a
-	if intro_arg != "":
-		# --intro (CBS), --intro=fox, --intro=gotw: which broadcast to pick on team select.
-		var presses: int = {"--intro": 1, "--intro=fox": 2, "--intro=gotw": 3}.get(intro_arg, 1)
-		var times: Array = {"--intro": [0.8, 2.5, 3.6, 4.25, 4.7, 5.25, 6.3, 9.3, 11.85, 12.9, 14.4, 15.8, 18.0, 20.3, 21.4, 23.4],
-				"--intro=fox": [0.7, 1.8, 3.5, 5.0, 7.5, 10.0, 12.0, 15.0, 23.5, 25.3],
-				"--intro=gotw": [0.6, 1.8, 3.5, 4.4, 5.6, 7.0, 8.7, 9.8, 12.5, 17.5]}.get(intro_arg, [])
-		# The CBS intro: Steelers (away) at Jets (home), broadcast set to CBS on team select.
-		_add("wait", 1200)
-		_cmd({p = -1, a = "MODE", i = 1, src = "key"}); _add("wait", 900)
-		for i in 7:
-			_cmd({p = 0, a = "NEXT", src = "key"})      # home -> Jets
-		for i in 2:
-			_cmd({p = 1, a = "NEXT", src = "key"})      # away -> Steelers
-		Session.broadcast = "AUTO"
-		for i in presses:
-			_cmd({p = -1, a = "BOX", src = "key"})
-		_add("wait", 400); _shot("i00_team_select")
-		_cmd({p = 0, a = "PICK", i = 0, src = "key"}); _add("wait", 600)
-		for t in times:
-			_add("intro_at", t); _shot("i%05.2f" % t)
-		_add("intro_at", 30.0); _add("wait", 800); _shot("i99_after")
-		_add("quit", 0)
-		return
 	if OS.get_cmdline_user_args().has("--action"):
 		# Action mode: a live snap (throw to receiver 1), shot along the way.
 		Session.action = true

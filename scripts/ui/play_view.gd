@@ -175,7 +175,7 @@ func setup_kick(k: String, prev: PlayView) -> void:
 			var spot := 20 if g.safety_kickoff else 35
 			var onside := onside_kick
 			var kicker: Player = ko.p if g.safety_kickoff else ko.k
-			actors.append(_actor(true, kicker, "K", Vector2(0, -6)))
+			actors.append(_actor(true, kicker, "K", Vector2(-2.0, -8.0)))
 			used.append(kicker)
 			var cov := _st_players(ko, 10, used, ["LB", "SS", "FS", "CB", "WR", "RB", "TE"])
 			var cov_y := -1.0 if onside else 60.0 - spot      # B40

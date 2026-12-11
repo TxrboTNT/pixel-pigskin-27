@@ -1575,6 +1575,7 @@ func _render_action(g: Gfx) -> void:
 		if game.presnap != null:
 			var pcs: float = game.clock.play_clock / float(GameClock.UNITS_PER_SECOND)
 			var ps_t := "PLAY CLOCK  %d" % ceili(pcs)
+			g.rrect(w / 2.0 - 92, 104, 184, 28, 8, Color(0.04, 0.05, 0.08, 0.72))
 			Scorebug._t(g, "heavy", 16, ps_t, w / 2.0, 118, Color8(255, 110, 90) if pcs < 5.0 else Color(1, 1, 1, 0.9), 1, 2)
 		g.rect(0, h - 48, w, 48, Color(0, 0, 0, 0.5))
 		KeyHint.draw_centered(g, Fonts.runpass, _live_hint(), w / 2.0, h - 34, Color8(232, 234, 240))

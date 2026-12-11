@@ -643,6 +643,7 @@ func _do_task(a: SimAgent) -> void:
 		"zone": _zone(a)
 		"spy": _spy(a)
 		"stand": _steer(a, Vector2.ZERO)
+		"runup": pass    # the kick/punt code drives his approach
 		_:
 			_kick_brain(a)
 
@@ -2212,7 +2213,9 @@ func _kick_brain(a: SimAgent) -> void:
 		"stand":
 			_steer(a, Vector2.ZERO)
 		"cover":
-			if ball_state == "air":
+			if kind == "KICKOFF" and not kick.has("kicked"):
+				_steer(a, Vector2.ZERO)     # set on the restraining line until the kick
+			elif ball_state == "air":
 				# Get down under it: straight at where it will come down.
 				var to2: Vector2 = air.to
 				_go(a, Vector2(lerpf(a.pos.x, to2.x, 0.6), to2.y), 1.0, a.pos.distance_to(to2) < 3.0)
@@ -2234,7 +2237,16 @@ func _kick_brain(a: SimAgent) -> void:
 			else:
 				_steer(a, Vector2.ZERO)
 		"kblock":
-			if c != null and c.off == a.off and (kind == "KICKOFF" or kind == "PUNT") and c.role in ["KR", "PR", "BL", "J", "RU"]:
+			if kind == "PUNT" and a.off and (ball_state == "air" or ball_state == "bounce" or (c != null and c.off != a.off)):
+				# Punt team: once the ball is away the protection releases and covers in lanes.
+				if c != null and c.off != a.off:
+					_pursue(a, c)
+				elif ball_state == "air":
+					var to3: Vector2 = air.to
+					_go(a, Vector2(lerpf(a.pos.x, to3.x, 0.45), to3.y - 5.0), 1.0, false)
+				else:
+					_go(a, ball_pos)
+			elif c != null and c.off == a.off and (kind == "KICKOFF" or kind == "PUNT") and c.role in ["KR", "PR", "BL", "J", "RU"]:
 				# Return blocking: take the nearest cover man and get between him and the returner.
 				var mark: SimAgent = a.block_target if a.block_target != null and a.block_target.engaged == null and not a.block_target.down else null
 				if mark == null:
@@ -2292,17 +2304,27 @@ func _kick_ball() -> void:
 	for a in offense:
 		if a.role == "K":
 			k = a
-	var kick_t := 0.9
-	if k != null and not kick.has("wound") and t >= kick_t - KICK_WIND:
+	# Run-up: the kicker runs at the tee and the ball goes when his foot gets there
+	# (the leg swing starts just before), not on a clock.
+	if not kick.has("kicked") and k != null and t < 3.0:
+		var plant := Vector2(-0.35, -0.45)
+		var dist := k.pos.distance_to(plant)
+		var spd := maxf(k.vel.length(), 2.0)
+		if not kick.has("wound") and dist <= spd * KICK_WIND + 0.15:
+			kick.wound = true
+			_event("kick_wind", {who = k})
+		if dist > 0.35:
+			k.task = "runup"
+			_go(k, plant, 0.8, false)
+			ball_pos = Vector2(0, 0)
+			return
+	if k != null and not kick.has("wound"):
 		kick.wound = true
 		_event("kick_wind", {who = k})
-	if t < kick_t:
-		if k != null:
-			_go(k, Vector2(0, -0.3), 0.6)
-		ball_pos = Vector2(0, 0)
-		return
 	if not kick.has("kicked"):
 		kick.kicked = true
+		if k != null:
+			k.task = "stand"
 		var how: String = kick.get("how", "deep")
 		var kpw: int = k.r("KPW") if k != null else 85
 		var kac: int = k.r("KAC") if k != null else 80
@@ -2415,10 +2437,17 @@ func _punt_ball() -> void:
 					if d.task == "krush" and d.pos.distance_to(p.pos) < 1.2 and t < kick_t and not _punt_held(d):
 						_punt_blocked(d, p)
 						return
+				# Catch, then a two-step drop forward into the kick.
+				if not kick.has("catch_pos"):
+					kick.catch_pos = p.pos
+				if t < kick_t:
+					p.task = "runup"
+					_go(p, (kick.catch_pos as Vector2) + Vector2(0, 1.3), 0.35, false)
 				if not kick.has("wound") and t >= kick_t - KICK_WIND:
 					kick.wound = true
 					_event("kick_wind", {who = p})
 				if t >= kick_t:
+					p.task = "stand"
 					# A free rusher with a hand up at the moment of the kick.
 					for d in defense:
 						if d.task == "krush" and d.pos.distance_to(p.pos) < 2.5 and not _punt_held(d) \
@@ -2515,7 +2544,6 @@ func _fg_ball() -> void:
 		if a.role == "H": h = a
 		if a.role == "K": k = a
 	var snap_t := 0.4
-	var kick_t := 1.25
 	match ball_state:
 		"snap":
 			var f := clampf(t / snap_t, 0.0, 1.0)
@@ -2525,12 +2553,25 @@ func _fg_ball() -> void:
 				holder = h
 		"held":
 			ball_pos = holder.pos if holder != null else ball_pos
-			if k != null and t < kick_t:
-				_go(k, (h.pos if h != null else Vector2(0, -7)) + Vector2(-0.6, -0.6), 0.5)
-			if k != null and not kick.has("wound") and t >= kick_t - KICK_WIND:
+			# Two-step approach once the hold is down; the ball goes when his foot arrives.
+			var plant := (h.pos if h != null else Vector2(0, -7)) + Vector2(-0.45, -0.5)
+			var arrived := true
+			if k != null and t < 2.2:
+				var kd := k.pos.distance_to(plant)
+				if t >= snap_t + 0.15:
+					if not kick.has("wound") and kd <= maxf(k.vel.length(), 2.0) * KICK_WIND + 0.15:
+						kick.wound = true
+						_event("kick_wind", {who = k})
+					if kd > 0.35:
+						k.task = "runup"
+						_go(k, plant, 0.7, false)
+					else:
+						k.task = "stand"
+				arrived = kd <= 0.35
+			if k != null and not kick.has("wound") and arrived:
 				kick.wound = true
 				_event("kick_wind", {who = k})
-			if t >= kick_t:
+			if arrived:
 				var dist := int(round(goal_y + 10.0 - (h.pos.y if h != null else -7.0)))
 				var blocked := false
 				for d in defense:
