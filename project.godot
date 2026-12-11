@@ -1,0 +1,47 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="Pixel Pigskin 27"
+config/description="A pixel-art football game: call the plays, then play them."
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.5", "Mobile")
+boot_splash/bg_color=Color(0.0705882, 0.0862745, 0.117647, 1)
+boot_splash/show_image=false
+
+[audio]
+
+general/text_to_speech=true
+
+[display]
+
+window/size/viewport_width=1470
+window/size/viewport_height=760
+window/size/mode=2
+window/size/window_width_override=1470
+window/size/window_height_override=861
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep_width"
+
+[importer_defaults]
+
+texture={
+"mipmaps/generate": true
+}
+
+[rendering]
+
+textures/vram_compression/import_etc2_astc=true
+
+textures/canvas_textures/default_texture_filter=3
+renderer/rendering_method="mobile"
+anti_aliasing/quality/msaa_2d=2
+environment/defaults/default_clear_color=Color(0.25098, 0.25098, 0.25098, 1)
