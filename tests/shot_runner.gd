@@ -21,8 +21,24 @@ func _ready() -> void:
 		if a.begins_with("--pads="):
 			Controls.fake_pads = int(a.trim_prefix("--pads="))
 	var pad := Controls.fake_pads > 0
-	# A fixed broadcast so a random network's intro doesn't change the timing (--intro picks CBS).
 	Session.broadcast = "ESPN"
+	# Scripted runs skip the jersey step (its own scenario, --kits, shows it).
+	Session.kit_step = OS.get_cmdline_user_args().has("--kits")
+	if Session.kit_step:
+		var args := OS.get_cmdline_user_args()
+		for a in args:
+			if a.begins_with("--teams="):
+				var parts := a.trim_prefix("--teams=").split(",")
+				Session.home_num = int(parts[0])
+				Session.away_num = int(parts[1])
+		_add("wait", 1200)
+		_cmd({p = -1, a = "MODE", i = 1, src = "key"}); _add("wait", 900); _shot("k0_teams")
+		_cmd({p = 0, a = "PICK", i = 0, src = "key"}); _add("wait", 1200); _shot("k1_kits")
+		_cmd({p = 0, a = "NEXT", src = "key"}); _add("wait", 400); _shot("k2_next")
+		_cmd({p = 0, a = "NEXT", src = "key"}); _add("wait", 400); _shot("k3_next")
+		_cmd({p = -1, a = "CONTINUE", src = "key"}); _add("wait", 2500); _shot("k4_coin")
+		_add("quit", 0)
+		return
 	if OS.get_cmdline_user_args().has("--wasd"):
 		Franchise.save_path = "user://franchise/test_franchise.json"
 		var w := {p = 0, a = "PICK", i = 1, src = "key"}
@@ -90,6 +106,25 @@ func _ready() -> void:
 		_add("late", 2)
 		for n in ["FOX", "ESPN"]:
 			_add("net", n); _add("wait", 250); _shot("b_final_" + n.to_lower())
+		_add("quit", 0)
+		return
+	if OS.get_cmdline_user_args().has("--two"):
+		# 2 players in action mode (run with --pads=1: keyboard = P1, controller = P2): menus,
+		# then live snaps with a human on each side (no stick input: their men play it out).
+		Session.action = true
+		_add("wait", 1200); _shot("t0_menu")
+		_add("two_go", 0); _add("wait", 1200); _shot("t1_teams")
+		_cmd({p = 0, a = "PICK", i = 0, src = "key"}); _cmd({p = 1, a = "PICK", i = 0, src = "pad"}); _add("wait", 2200)
+		_cmd({p = 1, a = "PICK", i = 0, src = "pad"}); _add("wait", 2600)
+		for k in 2:
+			_cmd({p = 0, a = "PICK", i = 0, src = "key"}); _cmd({p = 1, a = "PICK", i = 0, src = "pad"}); _add("wait", 900)
+		_shot("t2_coin")
+		_cmd({p = -1, a = "CONTINUE", src = "key"}); _add("wait", 2500); _shot("t2b_kick_call")
+		for k in 4:
+			_add("two_until_presnap", 60000); _add("wait", 700); _shot("t3_pre_%d" % k)
+			_add("two_snap", 0); _add("live_at", 1.3); _shot("t4_live_%d" % k)
+			_add("live_at", 2.4); _shot("t5_live_%d" % k)
+			_add("two_settle", 30000)
 		_add("quit", 0)
 		return
 	if OS.get_cmdline_user_args().has("--action"):
@@ -525,6 +560,9 @@ func _supersim_steps() -> void:
 	_add("quit", 0)
 
 
+var _p2_coach: CpuCoach
+
+
 func _add(kind: String, v) -> void:
 	_steps.append([kind, v])
 
@@ -691,6 +729,31 @@ func _process(delta: float) -> void:
 				if not g2.animating() and not g2.lineup and g2.presnap == null:
 					g2.sim_coach.update(delta * 1000.0)
 				_i -= 1
+		"two_go":
+			Session.vs_cpu = false
+			main.go("teams")
+		"two_until_presnap", "two_settle":
+			var gt: Game = main.screens["game"].game
+			if gt.clock.quarter_transition:
+				gt.clock.skip_transition()
+			if not gt.pending_penalty.is_empty():
+				gt.decide_penalty(true)
+			if gt.live_sim != null and gt.live_sim.wait_meter and gt.live_sim.kick_input.is_empty():
+				gt.live_sim.kick_input = {power = 0.8, aim = 0.0, acc = 0.9}
+			var done: bool = (gt.presnap != null and not gt.lineup) if s[0] == "two_until_presnap" \
+					else (gt.live_sim == null and not gt.animating())
+			if not done and s[1] > 0:
+				s[1] -= delta * 1000.0
+				if gt.live_sim == null and not gt.animating() and not gt.lineup and gt.presnap == null:
+					if _p2_coach == null:
+						_p2_coach = CpuCoach.new(gt, Controls.P2)
+					gt.sim_coach.update(delta * 1000.0)
+					_p2_coach.update(delta * 1000.0)
+				_i -= 1
+		"two_snap":
+			var gs: Game = main.screens["game"].game
+			if gs.presnap != null:
+				gs.presnap.snap()
 		"live_at":
 			var gl2: Game = main.screens["game"].game
 			if gl2.live_sim != null and gl2.live_sim.t < s[1]:

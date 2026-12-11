@@ -71,8 +71,17 @@ func tick(delta_ms: float) -> void:
 		_sim_tick(delta_ms)
 		return
 	if game.live_sim != null:
-		game.live_sim.inp = _live_input()
+		if game.two_humans():
+			game.live_sim.set_inputs(_live_input(true, game.off_player()), _live_input(true, game.def_player()))
+		else:
+			game.live_sim.inp = _live_input()
 		_tick_meter(delta_ms)
+	elif game.presnap != null and game.two_humans():
+		# 2 players before the snap: the defender walks his man around, the offense sends motion.
+		if game.presnap_pick >= 0:
+			game.move_presnap_pick(_live_input(false, game.def_player()).move * 5.5 * delta_ms / 1000.0)
+		if game.offense_pick >= 0:
+			game.move_offense_pick(_live_input(false, game.off_player()).move.x, delta_ms / 1000.0)
 	elif game.presnap != null and game.presnap_pick >= 0:
 		var mv: Vector2 = _live_input(false).move
 		game.move_presnap_pick(mv * 5.5 * delta_ms / 1000.0)      # walk him around before the snap
@@ -209,7 +218,9 @@ func on_command(cmd: Dictionary) -> void:
 	# SPACE / (A) at the line: snap it (the human offense snaps when it's ready).
 	if cmd.a == "CONTINUE" and g.presnap != null and not g.presnap.done and not g.presnap.offense_cpu() \
 			and not g.presnap.audible_open and g.pending_penalty.is_empty():
-		g.presnap.snap()
+		var snapper: int = int(cmd.p) if int(cmd.p) >= 0 else Controls.P1
+		if not g.two_humans() or snapper == g.off_player():
+			g.presnap.snap()
 		return
 	if cmd.a == "CONTINUE":
 		if g.animating():
@@ -225,16 +236,17 @@ func on_command(cmd: Dictionary) -> void:
 	if g.lineup or g.presnap != null:
 		# D-pad left / right before the snap: switch players (the motion man on offense, your
 		# defender on defense), like console football games.
+		var on_off: bool = player == g.off_player()
 		if g.presnap != null and Session.action and cmd.get("src", "") == "pad" and cmd.a in ["PREV", "NEXT"]:
 			var step := -1 if cmd.a == "PREV" else 1
-			if g.player_ball and g.offense_pick >= 0:
+			if on_off and g.offense_pick >= 0:
 				g.cycle_offense_pick(step * int(_xs()))
-			elif not g.player_ball and g.presnap_pick >= 0:
+			elif not on_off and g.presnap_pick >= 0:
 				g.cycle_presnap_pick(step * int(_xs()))
 			return
 		if cmd.a == "TIMEOUT":
 			g.call_timeout(player)      # back to the huddle
-		elif g.presnap != null and Session.action and g.presnap_pick >= 0:
+		elif g.presnap != null and Session.action and g.presnap_pick >= 0 and not on_off:
 			# Action mode, on defense: the stick moves your man, (B) switches, (X) / (Y) shift the line / LBs.
 			var padc: bool = cmd.get("src", "") == "pad"
 			if padc and cmd.a == "PICK" and int(cmd.i) == 2:
@@ -849,17 +861,16 @@ func _draw_card(g: Gfx, o: Option, x: float, y: float, key: String) -> void:
 			for i in n:
 				g.text(sf, lines[i], x + 5, y + img_h - (n - i) * lh - 3, Color8(225, 225, 225))
 		_:
-			# Text card: the name is on the label bar, so the body explains the option (or
-			# why the coach suggests it).
+			# Text card: the name is on the label bar, so the body explains the option.
 			g.rect(x, y, w, img_h, CARD_BG)
 			var f := Fonts.runpass
-			var body := o.coach if o.coach != "" else o.hint
+			var body := o.hint
 			var lines := Gfx.wrap(f, body, w - 24)
 			var n := mini(4, lines.size())
 			var lh := f.height() + 3
 			var ty := y + (img_h - n * lh) / 2.0 + 6
 			for i in n:
-				g.text_centered(f, lines[i], x + w / 2.0, ty + i * lh, COACH_GOLD if o.coach != "" else Color8(215, 215, 215))
+				g.text_centered(f, lines[i], x + w / 2.0, ty + i * lh, Color8(215, 215, 215))
 	# Label bar: type chip + name
 	var by := y + img_h
 	var hf := Fonts.stat_header
@@ -884,7 +895,7 @@ func _draw_card(g: Gfx, o: Option, x: float, y: float, key: String) -> void:
 const COACH_GOLD := Color8(255, 208, 72)
 
 
-## A suggested call: gold frame, a COACH tag, and (on diagram cards) the reason across the top.
+## A suggested call: gold frame and a COACH tag (no explanation; the pick speaks for itself).
 func _draw_coach_note(g: Gfx, o: Option, x: float, y: float, w: float, h: float) -> void:
 	var t := 2.0
 	g.rect(x, y, w, t, COACH_GOLD)
@@ -894,16 +905,6 @@ func _draw_coach_note(g: Gfx, o: Option, x: float, y: float, w: float, h: float)
 	var hf := Fonts.stat_header
 	var tag := "COACH"
 	var tw := hf.width(tag) + 12
-	if o.kind in [Option.Kind.OFF_PLAY, Option.Kind.DEF_PLAY]:
-		var sf := Fonts.small
-		var lines := Gfx.wrap(sf, o.coach, w - 52)
-		var n := mini(3, lines.size())
-		var lh := sf.height() + 1
-		var bh := maxf(30.0, n * lh + 8)
-		g.rect(x + t, y + t, w - 2 * t, bh, Color(0.05, 0.06, 0.09, 0.9))
-		for i in n:
-			g.text(sf, lines[i], x + 40, y + 5 + i * lh, COACH_GOLD)
-		return
 	g.rect(x + w - tw - 6, y + 8, tw, 16, COACH_GOLD)
 	g.text(hf, tag, x + w - tw, y + 8 + (16 - hf.height()) / 2.0, Color8(20, 20, 24))
 
@@ -1499,6 +1500,16 @@ func _xs() -> float:
 	return -1.0 if field.flip else 1.0
 
 
+## Which player an input event belongs to: the keyboard is player 1's; a controller's comes
+## from Controls (every controller is player 1's in a 1-player game). -1: neither.
+func _event_player(event: InputEvent) -> int:
+	if event is InputEventKey:
+		return Controls.P1
+	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		return Controls.player_of_device(event.device)
+	return -1
+
+
 ## Kick and punt returns: turn the camera around so the user's returner runs up the screen.
 ## Decided before the kick and kept through the whistle (possession changes when it's scored).
 func _return_cam() -> bool:
@@ -1507,18 +1518,27 @@ func _return_cam() -> bool:
 		return false
 	if pv.phase == PlayView.Phase.AFTER or game.live_sim != null:
 		return field.flip
+	if game.two_humans():
+		return false     # both teams are live: keep the kicking team's view
 	return not game.player_ball and not game.is_cpu_controlled(Controls.P1)
 
 
-func _live_input(dpad := true) -> Dictionary:
+## The stick / keys of one player (`player` -1: every device, the 1-player game). With 2
+## players the keyboard is player 1's and each controller belongs to one player.
+func _live_input(dpad := true, player := -1) -> Dictionary:
 	var sx := 0.0
 	var sy := 0.0
-	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): sx += 1.0
-	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): sx -= 1.0
-	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): sy += 1.0
-	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): sy -= 1.0
-	var sprint := Input.is_physical_key_pressed(KEY_SHIFT)
-	for dev in Input.get_connected_joypads():
+	var sprint := false
+	if player < 0 or player == Controls.P1:
+		if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): sx += 1.0
+		if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): sx -= 1.0
+		if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): sy += 1.0
+		if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): sy -= 1.0
+		sprint = Input.is_physical_key_pressed(KEY_SHIFT)
+	var devs: Array = Input.get_connected_joypads()
+	if player >= 0:
+		devs = [Controls.pad_for(player)] if Controls.pad_for(player) >= 0 else []
+	for dev in devs:
 		var ax := Input.get_joy_axis(dev, JOY_AXIS_LEFT_X)
 		var ay := Input.get_joy_axis(dev, JOY_AXIS_LEFT_Y)
 		if Vector2(ax, ay).length() > 0.25:
@@ -1577,8 +1597,24 @@ func _render_action(g: Gfx) -> void:
 			var ps_t := "PLAY CLOCK  %d" % ceili(pcs)
 			g.rrect(w / 2.0 - 92, 104, 184, 28, 8, Color(0.04, 0.05, 0.08, 0.72))
 			Scorebug._t(g, "heavy", 16, ps_t, w / 2.0, 118, Color8(255, 110, 90) if pcs < 5.0 else Color(1, 1, 1, 0.9), 1, 2)
-		g.rect(0, h - 48, w, 48, Color(0, 0, 0, 0.5))
-		KeyHint.draw_centered(g, Fonts.runpass, _live_hint(), w / 2.0, h - 34, Color8(232, 234, 240))
+		if game.two_humans():
+			# One controls line per player, each tagged with his color (none between plays).
+			var rows := [["off", game.off_player(), "OFFENSE"], ["def", game.def_player(), "DEFENSE"]]
+			var texts := [_live_hint("off"), _live_hint("def")]
+			if texts[0] != "" or texts[1] != "":
+				g.rect(0, h - 80, w, 80, Color(0, 0, 0, 0.55))
+				for i in 2:
+					if texts[i] == "":
+						continue
+					var r: Array = rows[i]
+					var col: Color = P2_RING if r[1] == Controls.P2 else Color8(255, 214, 40)
+					var y := h - 66 + i * 32
+					var tag := "P%d %s" % [int(r[1]) + 1, r[2]]
+					Scorebug._t(g, "heavy", 13, tag, 90, y + 10, col, 1, 1.5)
+					KeyHint.draw_centered(g, Fonts.runpass, texts[i], w / 2.0 + 60, y, Color8(232, 234, 240))
+		else:
+			g.rect(0, h - 48, w, 48, Color(0, 0, 0, 0.5))
+			KeyHint.draw_centered(g, Fonts.runpass, _live_hint(), w / 2.0, h - 34, Color8(232, 234, 240))
 	_draw_banners(g)
 	if _sim_menu:
 		_draw_sim_menu(g)
@@ -1673,7 +1709,7 @@ func _tick_meter(delta_ms: float) -> void:
 	if meter.is_empty():
 		meter = {stage = 1, t = 0.0, power = 0.0, aim = 0.0}
 	meter.t += delta_ms / 1000.0
-	var mv: Vector2 = _live_input().move
+	var mv: Vector2 = (_live_input(true, game.off_player()) if game.two_humans() else _live_input()).move
 	meter.aim = clampf(meter.aim + mv.x * delta_ms / 700.0, -1.0, 1.0)
 
 
@@ -1737,29 +1773,46 @@ func _draw_live_markers(g: Gfx) -> void:
 	var pv := game.play_view
 	if pv == null:
 		return
-	var who := -1
-	if sim != null and sim.human != null:
-		who = sim.human.idx
+	# [actor index, stamina (-1: none), player] for each controlled man.
+	var marks := []
+	var two := game.two_humans()
+	if sim != null:
+		for h in sim.humans():
+			var slot: int = h[2]
+			marks.append([(h[0] as SimAgent).idx, float(h[1]), (game.off_player() if slot == 0 else game.def_player()) if two else Controls.P1])
+	elif game.presnap != null and two:
+		if game.offense_pick >= 0:
+			marks.append([game.offense_pick, -1.0, game.off_player()])
+		if game.presnap_pick >= 0:
+			marks.append([game.presnap_pick, -1.0, game.def_player()])
 	elif game.presnap != null and game.presnap_pick >= 0:
-		who = game.presnap_pick
+		marks.append([game.presnap_pick, -1.0, Controls.P1])
 	elif game.presnap != null and game.offense_pick >= 0 and game.player_ball:
-		who = game.offense_pick
-	if who >= 0 and who < pv.actors.size():
+		marks.append([game.offense_pick, -1.0, Controls.P1])
+	for mk in marks:
+		var who: int = mk[0]
+		if who < 0 or who >= pv.actors.size():
+			continue
+		var ring: Color = P2_RING if two and mk[2] == Controls.P2 else Color8(255, 214, 40)
 		var f := LiveField.field_of(pv, pv.actors[who].pos) + field.draw_offset(who)
 		var p := field.to_screen(f)
 		var u := field.ppy * field.scale_at(f.y)
-		g.oval_outline(p.x - 0.9 * u, p.y - 0.28 * u, 1.8 * u, 0.56 * u, Color8(255, 214, 40), 3.0)
+		g.oval_outline(p.x - 0.9 * u, p.y - 0.28 * u, 1.8 * u, 0.56 * u, ring, 3.0)
 		g.oval_outline(p.x - 0.8 * u, p.y - 0.24 * u, 1.6 * u, 0.48 * u, Color(1, 1, 1, 0.5), 1.5)
 		var hd := field.head_of(f)
-		if sim != null:
+		var stam: float = mk[1]
+		if stam >= 0.0:
 			var bw := 1.3 * u
 			g.rrect(p.x - bw / 2.0, p.y + 0.35 * u, bw, 0.16 * u, 0.08 * u, Color(0, 0, 0, 0.6))
-			g.rrect(p.x - bw / 2.0, p.y + 0.35 * u, bw * sim.stamina, 0.16 * u, 0.08 * u, Color(0.3, 0.9, 0.4).lerp(Color(0.95, 0.3, 0.2), 1.0 - sim.stamina))
+			g.rrect(p.x - bw / 2.0, p.y + 0.35 * u, bw * stam, 0.16 * u, 0.08 * u, Color(0.3, 0.9, 0.4).lerp(Color(0.95, 0.3, 0.2), 1.0 - stam))
 		var pl: Player = pv.actors[who].player
 		if pl != null:
-			Scorebug._t(g, "bold", 11, "#%d %s" % [pl.number, pl.name.split(" ")[-1]], p.x, hd.y - 0.35 * u, Color.WHITE, 1, 1.5)
+			var tag := ("P%d  " % (int(mk[2]) + 1)) if two else ""
+			Scorebug._t(g, "bold", 11, tag + "#%d %s" % [pl.number, pl.name.split(" ")[-1]], p.x, hd.y - 0.35 * u, ring if two else Color.WHITE, 1, 1.5)
+	if sim != null and two:
+		sim.act_as(0)          # the throw icons are the offense's
 	if sim != null and sim.can_throw():
-		var pad := Controls.any_pad()
+		var pad := Controls.has_pad(game.off_player()) if two else Controls.any_pad()
 		var keys := {"X": "1", "Y": "2", "B": "3", "A": "4", "RB": "5"}
 		var cols := {"A": Color8(96, 184, 68), "B": Color8(222, 64, 58), "X": Color8(52, 120, 226), "Y": Color8(236, 184, 30), "RB": Color8(70, 74, 86)}
 		for e in sim.receiver_icons():
@@ -1782,13 +1835,31 @@ func _draw_live_markers(g: Gfx) -> void:
 			Scorebug._t(g, "heavy", rad * 0.95, lbl, p2.x, p2.y, Color.WHITE if pad else Color8(20, 20, 24))
 
 
-func _live_hint() -> String:
+const P2_RING := Color8(70, 200, 255)
+
+
+## The controls line. side: "" = the 1-player game; "off" / "def" = that player's line in a
+## 2-player game.
+func _live_hint(side: String = "") -> String:
 	var sim := game.live_sim
 	var pad := Controls.any_pad()
-	if game.presnap != null and game.player_ball:
+	if side != "":
+		var pl := game.off_player() if side == "off" else game.def_player()
+		pad = Controls.has_pad(pl)
+		if sim != null:
+			sim.act_as(0 if side == "off" else 1)
+		if game.presnap != null and side == "off":
+			return "[(A)] snap   [D-PAD] pick a player   [L-STICK] motion   [(X)] auto motion   [(Y)] audible" if pad \
+					else "[SPACE] snap   [Z] pick a player   [A][D] motion   [Q] auto motion   [W] audible"
+		if game.presnap != null and side == "def":
+			return "[L-STICK] move   [D-PAD] / [(B)] switch   [(X)] line shift   [(Y)] LB shift   [RB] stunt" if pad \
+					else "[W][A][S][D] move   [Z] switch player   [V] line stunt"
+		if sim != null and not meter.is_empty() and side == "def":
+			return "Waiting on the kick..."
+	if game.presnap != null and game.player_ball and side == "":
 		return "[(A)] snap   [D-PAD] pick a player   [L-STICK] send him in motion   [(X)] auto motion   [(Y)] audible" if pad \
 				else "[SPACE] snap   [Z] pick a player   [A][D] send him in motion   [Q] auto motion   [W] audible"
-	if game.presnap != null and game.presnap_pick >= 0:
+	if game.presnap != null and game.presnap_pick >= 0 and side == "":
 		var stl: String = "   stunt: " + (Adjust.label(game.presnap.stunt) if game.presnap.stunt != "NONE" else "none")
 		return ("[L-STICK] move your defender   [D-PAD] / [(B)] switch player   [(X)] line shift   [(Y)] linebacker shift   [RB] stunt" if pad \
 				else "[W][A][S][D] move your defender   [Z] switch player   [V] line stunt") + stl
@@ -1825,15 +1896,18 @@ func _input(event: InputEvent) -> void:
 			game.decide_penalty(kc == KEY_Y)
 			get_viewport().set_input_as_handled()
 			return
+	var who := _event_player(event)
 	if game.live_sim == null:
-		if game.presnap != null and game.presnap_pick >= 0 and event is InputEventKey and event.pressed and not event.echo \
+		# The keyboard is player 1's: Z picks his man on whichever side he's on.
+		var kb_def: bool = game.def_player() == Controls.P1
+		if game.presnap != null and game.presnap_pick >= 0 and kb_def and event is InputEventKey and event.pressed and not event.echo \
 				and (event as InputEventKey).physical_keycode == KEY_Z:
 			game.cycle_presnap_pick()
-		elif game.presnap != null and game.offense_pick >= 0 and game.player_ball and event is InputEventKey and event.pressed \
+		elif game.presnap != null and game.offense_pick >= 0 and not kb_def and event is InputEventKey and event.pressed \
 				and not event.echo and (event as InputEventKey).physical_keycode == KEY_Z:
 			game.cycle_offense_pick(1)
-		# Line stunt (defense, before the snap): V / (RB).
-		if game.presnap != null and not game.player_ball and not game.is_cpu_controlled(Controls.P1):
+		# Line stunt (defense, before the snap): V / (RB), from the defending player.
+		if game.presnap != null and who == game.def_player() and not game.is_cpu_controlled(who):
 			var stunt_key: bool = event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_V
 			var stunt_pad: bool = event is InputEventJoypadButton and event.pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_RIGHT_SHOULDER
 			if stunt_key or stunt_pad:
@@ -1841,6 +1915,13 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		return
 	var sim := game.live_sim
+	if game.two_humans():
+		# 2 players: the event drives the slot of whoever pressed it (offense 0, defense 1).
+		if who < 0:
+			return
+		if not meter.is_empty() and who != game.off_player():
+			return          # only the kicker works the meter
+		sim.act_as(0 if who == game.off_player() else 1)
 	# The kick meter takes (A) / SPACE.
 	if not meter.is_empty():
 		var press: bool = (event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_SPACE) \

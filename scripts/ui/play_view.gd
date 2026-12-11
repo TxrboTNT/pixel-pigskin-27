@@ -1005,9 +1005,10 @@ func _draw_dot(gfx: Gfx, f: UiFont, a: Actor, p: Vector2, alpha: float) -> void:
 func _draw_figure(gfx: Gfx, a: Actor, p: Vector2, alpha: float) -> void:
 	var tm: Team = a.team
 	var u := DOT_R / 8.6 * 1.3
-	var home: bool = tm == Session.home_team
-	var jersey: Color = tm.primary if home else Color8(238, 238, 236)
-	var trim: Color = Gfx.readable_on(tm.primary, tm.secondary) if home else tm.primary
+	var kit := Session.kit_for(tm)
+	var jersey: Color = Session.jersey_color(tm, kit)
+	var trim: Color = Gfx.readable_on(tm.primary, tm.secondary) if kit == "COLOR" else \
+			(tm.primary if kit == "WHITE" else Gfx.readable_on(jersey, Color.WHITE))
 	var helmet: Color = tm.primary if Gfx.luminance(tm.primary) < 0.75 else tm.alt
 	var face := a.face if a.face != Vector2.ZERO else Vector2(dir if a.off else -dir, 0)
 	var ang := rad_to_deg(face.angle())
@@ -1017,7 +1018,7 @@ func _draw_figure(gfx: Gfx, a: Actor, p: Vector2, alpha: float) -> void:
 	gfx.push()
 	gfx.rotate_about(p.x, p.y, ang)
 	# Legs (cleats) swinging fore and aft.
-	var pants := Color8(240, 240, 236) if not home else tm.alt.lerp(Color8(230, 230, 228), 0.5)
+	var pants := Color8(240, 240, 236) if kit != "COLOR" else tm.alt.lerp(Color8(230, 230, 228), 0.5)
 	gfx.rrect(p.x - 2 * u + swing, p.y - 5.5 * u, 6 * u, 3.4 * u, 1.5 * u, Gfx.with_alpha(pants.darkened(0.15), alpha))
 	gfx.rrect(p.x - 2 * u - swing, p.y + 2.1 * u, 6 * u, 3.4 * u, 1.5 * u, Gfx.with_alpha(pants.darkened(0.15), alpha))
 	gfx.circle(p.x + 4 * u + swing, p.y - 3.8 * u, 1.6 * u, Gfx.with_alpha(Color8(20, 20, 22), alpha))

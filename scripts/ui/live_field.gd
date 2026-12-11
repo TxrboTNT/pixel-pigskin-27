@@ -367,7 +367,7 @@ func _sidelines(g: Gfx, vy: Vector2) -> void:
 		if not flip:
 			group.reverse()           # far ones first
 		for e in group:
-			_draw_sprite(g, e[0], t, t == Session.home_team, e[1], "side", "side_stand", "side_down", 0, false, (side > 0) != flip, e[2], 0.0)
+			_draw_sprite(g, e[0], t, Session.kit_for(t), e[1], "side", "side_stand", "side_down", 0, false, (side > 0) != flip, e[2], 0.0)
 
 
 # ================================================================ players
@@ -415,8 +415,10 @@ func _players(g: Gfx, pv: PlayView, sim: PlaySim) -> void:
 		if face.length() < 0.1:
 			face = Vector2(0, -1) if a.off else Vector2(0, 1)
 		# The player you control turns the moment you push the stick.
-		if playing and sim != null and sim.live and sim.human != null and sim.human.idx == i and sim.inp.move.length() > 0.3:
-			face = Vector2(sim.inp.move.x, -sim.inp.move.y)
+		if playing and sim != null and sim.live:
+			var hin: Dictionary = sim.human_inp(i)
+			if not hin.is_empty() and (hin.move as Vector2).length() > 0.3:
+				face = Vector2(hin.move.x, -hin.move.y)
 		# The quarterback: in the pocket he keeps his eyes (and shoulders) downfield with the ball
 		# up at his chest, even dropping back or sliding; throwing, he turns to his target.
 		if live_i and not sim.windup.is_empty() and sim.windup.qb == sim.agents[i]:
@@ -754,7 +756,7 @@ func draw_player(g: Gfx, f: Vector2, face: Vector2, a: PlayView.Actor, act: Stri
 		arms = pre + "_catch_high"
 		lift = sin(minf(prog * 1.4, 1.0) * PI) * 0.35
 		ground = absf(rot) / 90.0
-	_draw_sprite(g, f + Vector2(off_x, 0), tm, tm == Session.home_team, tone, view, legs, arms, drop,
+	_draw_sprite(g, f + Vector2(off_x, 0), tm, Session.kit_for(tm), tone, view, legs, arms, drop,
 			has_ball and act != "throw" and act != "windup" and hold == "", flip, num, lift, rot, hold, sy, ground)
 
 
@@ -952,7 +954,7 @@ func _on_event(e: Dictionary, pv: PlayView) -> void:
 					_act(bl.idx, "anchor", 0.4)
 					if mv != "spin":
 						_act(i, "stoned", 0.35, -_side_of(who, bl, pv))
-			if _fx_sim != null and is_same(who, _fx_sim.human):
+			if _fx_sim != null and _fx_sim.is_human(who):
 				var nm: String = PlaySim.RUSH_NAMES.get(mv, mv.to_upper())
 				_pop(nm + "!" if won else nm + ": STONED", Color8(120, 230, 120) if won else Color8(190, 190, 200), at, false)
 
@@ -1133,7 +1135,7 @@ func _turf_marks(g: Gfx, pv: PlayView, sim: PlaySim) -> void:
 		g.oval_outline(p.x - 0.45 * u, p.y - 0.15 * u, 0.9 * u, 0.3 * u, col, 1.5)
 		g.oval(p.x - 0.12 * u, p.y - 0.05 * u, 0.24 * u, 0.1 * u, col)
 	var c := sim.holder
-	if c != null and c != sim.human and not c.down and sim.ball_state == "held":
+	if c != null and not sim.is_human(c) and not c.down and sim.ball_state == "held":
 		var f2 := field_of(pv, pv.actors[c.idx].pos) if c.idx < pv.actors.size() else field_of(pv, c.pos)
 		var p2 := to_screen(f2)
 		var u2 := ppy * scale_at(f2.y)
@@ -1187,7 +1189,7 @@ func _down_markers(g: Gfx, pv: PlayView, game) -> void:
 
 
 ## Draws one sprite frame with its feet at field spot `f` (lift in yards; rot in degrees: lying / diving).
-func _draw_sprite(g: Gfx, f: Vector2, tm: Team, home: bool, tone: int, view: String, legs: String, arms: String, drop: int,
+func _draw_sprite(g: Gfx, f: Vector2, tm: Team, kit: String, tone: int, view: String, legs: String, arms: String, drop: int,
 		ball: bool, flip: bool, num: String, lift: float, rot: float = 0.0, hold: String = "", sy: float = 1.0, ground: float = 0.0) -> void:
 	var feet := to_screen(f)
 	var hh := HEIGHT_YD * ppy * scale_at(f.y)
@@ -1195,7 +1197,7 @@ func _draw_sprite(g: Gfx, f: Vector2, tm: Team, home: bool, tone: int, view: Str
 		return
 	var px := hh / float(PixelSprites.H)
 	var sw := PixelSprites.W * px
-	var tex := PixelSprites.frame(tm, home, tone, view, legs, arms, drop, ball, flip)
+	var tex := PixelSprites.frame(tm, kit, tone, view, legs, arms, drop, ball, flip)
 	var ly := lift * ppy * scale_at(f.y)
 	if rot != 0.0 or sy != 1.0:
 		# Going down / lying on the turf: turned about the hips, which come down to the
@@ -1221,8 +1223,8 @@ func _draw_sprite(g: Gfx, f: Vector2, tm: Team, home: bool, tone: int, view: Str
 	var arm_pose := arms.substr(arms.find("_") + 1)
 	var covered := arms.ends_with("_up") or arm_pose in ["catch_chest", "catch_low", "catch_high", "punch", "bull", "club", "chop", "cross"]
 	if view != "side" and num != "" and not (covered and view.begins_with("front")):
-		var pal := PixelSprites.palette(tm, home, tone)
-		var nc: Color = pal["T"] if home else (tm.primary if Gfx.luminance(tm.primary) < 0.75 else tm.alt)
+		var pal := PixelSprites.palette(tm, kit, tone)
+		var nc: Color = pal["N"]
 		PixelSprites.draw_number(g, num, x, y, px, nc, drop)
 	# The ball in his hands as he catches it (out front of him, so not from behind at the chest).
 	if hold != "" and PixelSprites.HOLD.has(hold) and not (view.begins_with("back") and hold in ["catch_chest", "catch_low"]):

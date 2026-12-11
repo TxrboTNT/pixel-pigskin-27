@@ -589,7 +589,7 @@ func _knows_pass(d: SimAgent) -> bool:
 # ================================================================ brains
 
 func _think(a: SimAgent) -> void:
-	if live and a == human:
+	if live and _claim(a):
 		_human_think(a)
 		return
 	var c := _carrier()
@@ -1645,7 +1645,7 @@ func _pass_off_delay() -> float:
 ## engagement is over (he got off the block).
 func _rush_moves(b: SimAgent, d: SimAgent, help: int) -> bool:
 	if d.rush_move == "":
-		if t < d.rush_next or (live and d == human):
+		if t < d.rush_next or (live and _claim(d)):
 			return false
 		# AI: main move first, then the counter, then whatever.
 		var mv: String = d.rush_plan[0] if d.rush_move_at < 0.0 and not d.rush_plan.is_empty() \
@@ -1662,7 +1662,7 @@ func _rush_moves(b: SimAgent, d: SimAgent, help: int) -> bool:
 	var atk: float = (d.r("PMV") if power else d.r("FMV")) * 0.7 + d.r("BSH") * 0.15 + (d.r("STR") if power else d.r("ACC")) * 0.15
 	var dfn: float = (b.r("PBP") if power else b.r("PBF")) * 0.7 + b.r("PBK") * 0.15 + (b.r("STR") if power else b.r("AGI")) * 0.15
 	var p: float = float(spec[2]) - 0.115 + (atk - dfn) * 0.01 - help * 0.14
-	if live and d == human:
+	if live and _claim(d):
 		p += 0.08                     # the user picked his moment
 	var won := rng.randf() < clampf(p, 0.04, 0.82)
 	_event("rush_move", {who = d, move = mv2, won = won, blocker = b})
@@ -1739,7 +1739,7 @@ func _contacts() -> void:
 		if d.down or d.stun > 0.0 or d.tackle_cool > 0.0:
 			continue
 		var reach := 1.35 if d.engaged == null else 0.7
-		if live and d == human:
+		if live and _claim(d):
 			reach = 1.7 if t - dive_t < 0.45 else 1.45
 		if d.pos.distance_to(c.pos) > reach:
 			continue
@@ -1758,18 +1758,18 @@ func _contacts() -> void:
 		var p: float = 0.86 + (d.r("TAK") - c.r("BTK")) * 0.006 + (d.r("HPW") - c.r("TRK")) * 0.002 + (d.r("PUR") - c.r("JKM")) * 0.002
 		if d.engaged != null:
 			p *= 0.45
-		if live and c == human and t - juke_t < 0.4:
+		if live and _claim(c) and t - juke_t < 0.4:
 			p -= 0.32 + c.r("JKM") * 0.002       # a well-timed juke makes him miss
-		if live and c == human:
+		if live and _claim(c):
 			if t - spin_t < 0.45:
 				p -= 0.24 + c.r("SPM") * 0.002
 			if t - stiff_t < 0.6 and (d.pos - c.pos).dot(c.vel.normalized() if c.vel.length() > 0.5 else Vector2(0, 1)) > 0.0:
 				p -= 0.18 + c.r("SFA") * 0.003      # stiff arm: defenders in front
 			if t - hurdle_t < 0.5:
 				p -= 0.22
-		if live and d == human and t - hit_t < 0.4:
+		if live and _claim(d) and t - hit_t < 0.4:
 			p += 0.12
-		if live and d == human and t - dive_t < 0.45:
+		if live and _claim(d) and t - dive_t < 0.45:
 			p += 0.08
 		if sack:
 			p = 0.78 - (c.r("BSK") - 60) * 0.006
@@ -1800,7 +1800,7 @@ func _tackled(c: SimAgent, d: SimAgent, sack: bool) -> void:
 		var extra := clampf(0.3 + (c.r("TRK") - 50) * 0.02 + rng.randf() * 0.6, 0.0, 1.8)
 		c.pos.y += fwd * extra
 		fell_forward = extra > 0.7
-	if live and d == human and t - hit_t < 0.4:
+	if live and _claim(d) and t - hit_t < 0.4:
 		style = "big"                                   # blown up: knocked back
 	elif sack:
 		style = "sack"
@@ -1826,7 +1826,7 @@ func _tackled(c: SimAgent, d: SimAgent, sack: bool) -> void:
 	var fp := clampf(0.004 + (78 - c.r("CAR")) * 0.0005 + (d.r("HPW") - 75) * 0.0003, 0.001, 0.035)
 	if sack:
 		fp *= 2.5
-	if live and d == human and t - hit_t < 0.4:
+	if live and _claim(d) and t - hit_t < 0.4:
 		fp = clampf(fp * 4.0 + 0.03, 0.0, 0.2)      # hit stick
 		_event("big_hit", {who = d, carrier = c})
 	d.act = "tackle"
@@ -2611,6 +2611,14 @@ const LIVE_MAX_T := 30.0
 var live := false
 var human: SimAgent              # the player the user controls right now
 var human_off := true            # the user's side: offense or defense
+## 2 players: two humans, slot 0 on offense and slot 1 on defense. Each slot keeps its own
+## controlled player, input, stamina and move timers; act_as(i) swaps a slot in, so all the
+## one-human code below works for either.
+var two := false
+var slots: Array = []
+var cur := 0
+const SLOT_VARS := ["human", "human_off", "inp", "stamina", "juke_t", "juke_dir", "dive_t", "spin_t",
+		"stiff_t", "hurdle_t", "cdive_t", "hit_t", "_def_pick", "_chase"]
 ## Input from the game screen, in field coordinates: move (x across, y downfield), sprint.
 var inp := {move = Vector2.ZERO, sprint = false}
 var stamina := 1.0
@@ -2706,9 +2714,11 @@ func live_advance(delta: float) -> void:
 	_live_acc += minf(delta, 0.1)
 	while _live_acc >= DT and not dead:
 		_live_acc -= DT
-		_pick_human()
-		var sprinting: bool = inp.sprint and human != null and inp.move.length() > 0.1
-		stamina = clampf(stamina + DT * (-0.32 if sprinting else 0.18), 0.0, 1.0)
+		for si in (2 if two else 1):
+			act_as(si)
+			_pick_human()
+			var sprinting: bool = inp.sprint and human != null and inp.move.length() > 0.1
+			stamina = clampf(stamina + DT * (-0.32 if sprinting else 0.18), 0.0, 1.0)
 		_step()
 		_record()
 		if t > LIVE_MAX_T and not dead:
@@ -3012,3 +3022,90 @@ func _human_think(a: SimAgent) -> void:
 	if a == holder and t - spin_t < 0.4:
 		desired = desired * 0.85
 	_steer(a, desired)
+
+
+
+# ---------------------------------------------------------------- 2 players
+
+func enable_two_humans() -> void:
+	two = true
+	human_off = true
+	slots = [_slot_now(), _slot_now()]
+	slots[1].human_off = false
+	slots[1].inp = {move = Vector2.ZERO, sprint = false}
+	cur = 0
+	_load_slot(0)
+
+
+func _slot_now() -> Dictionary:
+	var d := {}
+	for v in SLOT_VARS:
+		d[v] = get(v)
+	return d
+
+
+func _load_slot(i: int) -> void:
+	for v in SLOT_VARS:
+		set(v, slots[i][v])
+	cur = i
+
+
+## Make slot i the current human (saves the current one first). No-op with one human.
+func act_as(i: int) -> void:
+	if not two or i == cur:
+		return
+	for v in SLOT_VARS:
+		slots[cur][v] = get(v)
+	_load_slot(i)
+
+
+## Whether this agent is a human-controlled player; with two humans it also swaps in his slot.
+func _claim(a: SimAgent) -> bool:
+	if a == null:
+		return false
+	if a == human:
+		return true
+	if two and slots[1 - cur].human == a:
+		act_as(1 - cur)
+		return true
+	return false
+
+
+func is_human(a) -> bool:
+	if a == null:
+		return false
+	return a == human or (two and slots[1 - cur].human == a)
+
+
+## [[agent, stamina, slot], ...] for every human-controlled player right now.
+func humans() -> Array:
+	var out := []
+	if not two:
+		if human != null:
+			out.append([human, stamina, 0])
+		return out
+	for i in 2:
+		var h: SimAgent = human if i == cur else slots[i].human
+		if h != null:
+			out.append([h, stamina if i == cur else float(slots[i].stamina), i])
+	return out
+
+
+## The stick input of the human controlling agent index `idx`, or {}.
+func human_inp(idx: int) -> Dictionary:
+	if human != null and human.idx == idx:
+		return inp
+	if two and slots[1 - cur].human != null and (slots[1 - cur].human as SimAgent).idx == idx:
+		return slots[1 - cur].inp
+	return {}
+
+
+## 2 players: both sticks at once (slot 0 = offense, slot 1 = defense).
+func set_inputs(off_inp: Dictionary, def_inp: Dictionary) -> void:
+	if not two:
+		inp = off_inp
+		return
+	act_as(0)
+	inp = off_inp
+	act_as(1)
+	inp = def_inp

@@ -12,7 +12,7 @@ func _initialize() -> void:
 			var crow := []
 			for pz in cposes:
 				var tmc := Teams.get_team(14)
-				crow.append(PixelSprites.frame(tmc, true, 2, v, PixelSprites.stand_legs(v), PixelSprites.arm_prefix(v) + "_" + pz,
+				crow.append(PixelSprites.frame(tmc, "COLOR", 2, v, PixelSprites.stand_legs(v), PixelSprites.arm_prefix(v) + "_" + pz,
 						2 if pz == "catch_low" else 0, false, false).get_image())
 			rows.append(crow)
 		_save(rows, out, cposes.size())
@@ -26,7 +26,7 @@ func _initialize() -> void:
 			var legs := "fb_crouch" if v == "back" else PixelSprites.stand_legs(v)
 			for pz in poses:
 				var tm := Teams.get_team(14 if v.begins_with("front") else 19)
-				row.append(PixelSprites.frame(tm, v.begins_with("front"), 1, v, legs, pre + "_" + pz, 2 if pz == "bull" else 1, false, false).get_image())
+				row.append(PixelSprites.frame(tm, "COLOR" if v.begins_with("front") else "WHITE", 1, v, legs, pre + "_" + pz, 2 if pz == "bull" else 1, false, false).get_image())
 			rows.append(row)
 		_save(rows, out, poses.size())
 		return
@@ -37,7 +37,7 @@ func _initialize() -> void:
 			var row := []
 			for cyc in 6:
 				var r := PixelSprites.run_frame(v, cyc)
-				row.append(PixelSprites.frame(t, true, cyc % 3, v, r[0], r[1], r[2], cyc == 5, flip).get_image())
+				row.append(PixelSprites.frame(t, "COLOR", cyc % 3, v, r[0], r[1], r[2], cyc == 5, flip).get_image())
 			rows.append(row)
 	_save(rows, out, 6)
 

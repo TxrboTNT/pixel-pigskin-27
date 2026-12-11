@@ -410,8 +410,9 @@ func _finish_lineup() -> void:
 		if down == 3 and play_filter == "ALL" and supersim == "" and defense_team() == Session.home_team and randf() < 0.85:
 			play_sound.emit("third_down")
 		presnap = Presnap.new(self, off, def)
-		presnap_pick = _default_presnap_pick() if Session.action and not player_ball and not is_cpu_controlled(Controls.P1) else -1
-		offense_pick = _default_offense_pick() if Session.action and player_ball and not is_cpu_controlled(Controls.P1) and play_filter == "ALL" else -1
+		var p1_live := not is_cpu_controlled(Controls.P1)
+		presnap_pick = _default_presnap_pick() if Session.action and (two_humans() or (not player_ball and p1_live)) else -1
+		offense_pick = _default_offense_pick() if Session.action and (two_humans() or (player_ball and p1_live)) and play_filter == "ALL" else -1
 		current_off_play = off.off_play
 		current_def_play = def.def_play
 		play_view.attach_presnap(presnap)
@@ -609,6 +610,10 @@ func _go_live(sim: PlaySim, score: Callable, meter: bool) -> void:
 	sim.live = true
 	sim.human_off = player_ball
 	sim.wait_meter = meter and player_ball
+	if two_humans():
+		# 2 players: the offense (and the kicker) and the defense (and the returner) are both live.
+		sim.wait_meter = meter
+		sim.enable_two_humans()
 	_live_score = score
 
 
@@ -1124,6 +1129,20 @@ func shown_offense_personnel() -> Personnel:
 ## True when this player's side is coached by the computer.
 func is_cpu_controlled(player: int) -> bool:
 	return (Session.vs_cpu and player == Controls.P2) or supersim != ""
+
+
+## Action mode with 2 players: one on offense, one on defense, both playing every snap.
+func two_humans() -> bool:
+	return Session.action and not Session.vs_cpu and supersim == ""
+
+
+## Who has the ball (the kicking team on kicks) and who's defending.
+func off_player() -> int:
+	return Controls.P1 if player_ball else Controls.P2
+
+
+func def_player() -> int:
+	return Controls.P2 if player_ball else Controls.P1
 
 
 ## Matchup between `play_name` and the defense that was called (also remembered for the

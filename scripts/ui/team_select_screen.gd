@@ -13,8 +13,19 @@ func enter() -> void:
 	main.play_music("theme.wav")
 	_ready = [false, false]
 	_ratings.clear()
+	if Session.away_num == Session.home_num:
+		Session.away_num = _wrap(Session.away_num + 1)
 	Session.home_team = Teams.get_team(Session.home_num)
 	Session.away_team = Teams.get_team(Session.away_num)
+
+
+## Step a side's team, skipping the other side's (a team can't play itself: it's the same
+## 53 players).
+static func _step_team(n: int, d: int, other: int) -> int:
+	n = _wrap(n + d)
+	if n == other:
+		n = _wrap(n + d)
+	return n
 
 
 func tick(_delta_ms: float) -> void:
@@ -39,7 +50,8 @@ func render(g: Gfx) -> void:
 	_draw_side(g, Controls.P1, Teams.get_team(Session.home_num), "HOME", Layout.WIDTH * 0.25)
 	_draw_side(g, Controls.P2, Teams.get_team(Session.away_num), "AWAY", Layout.WIDTH * 0.75)
 	var foot := "1 PLAYER vs CPU: pick your team and your opponent, then ready up." if Session.vs_cpu \
-			else "Each player uses their own side of the keyboard (or their own controller). The game starts when both players are ready."
+			else "2 PLAYERS: " + ("player 1 on the keyboard, player 2 on the controller." if Controls._pads().size() == 1 \
+			else "player 1 on controller 1, player 2 on controller 2.") + " The game starts when both are ready."
 	g.text_centered(Fonts.runpass, foot, Layout.WIDTH / 2.0, Layout.height - 50, MUTED)
 
 
@@ -66,6 +78,9 @@ func _draw_side(g: Gfx, player: int, team: Team, label: String, center_x: float)
 	var lh := logo.get_height() * s
 	var box_y := py + 64
 	g.image(logo, center_x - lw / 2.0, box_y + (box_h - lh) / 2.0, lw, lh)
+	var city := Teams.city(team)
+	if city != "":
+		g.text_centered(Fonts.stat_header, city, center_x, box_y + box_h + 2, MUTED)
 	g.text_centered(Fonts.title, team.name.to_upper(), center_x, box_y + box_h + 18, Color.WHITE)
 	_draw_ratings(g, team, center_x, box_y + box_h + 72)
 	var hint_y := py + ph - 116
@@ -84,7 +99,8 @@ func _draw_side(g: Gfx, player: int, team: Team, label: String, center_x: float)
 		var keys: String = ("[DPAD-LR]" if Session.vs_cpu else Controls.prev_cap(player) + " " + Controls.next_cap(player)) if Controls.has_pad(player) \
 				else "[%s] [%s]" % [Controls.PREV_LABEL[player], Controls.NEXT_LABEL[player]]
 		KeyHint.draw_centered(g, Fonts.menu, keys + "  change team", center_x, hint_y, ACCENT)
-		KeyHint.draw_centered(g, Fonts.menu, Controls.pick_cap(player, 0) + "  ready", center_x, hint_y + 36, ACCENT)
+		var ready_key: String = "[(A)]" if Controls.has_pad(player) else "[ENTER]"
+		KeyHint.draw_centered(g, Fonts.menu, ready_key + "  ready", center_x, hint_y + 36, ACCENT)
 		KeyHint.draw_centered(g, Fonts.runpass, Controls.pick_cap(player, 1) + "  roster & depth chart", center_x, hint_y + 76, MUTED)
 
 
@@ -124,6 +140,11 @@ func on_command(cmd: Dictionary) -> void:
 	if cmd.a == "ACTION":
 		Session.action = not Session.action
 		return
+	if cmd.a == "CONTINUE":
+		# Enter / Space / (A) readies up too (the keyboard is player 1's).
+		var rp: int = Controls.P1 if Session.vs_cpu or int(cmd.p) < 0 else int(cmd.p)
+		_ready[rp] = not _ready[rp]
+		return
 	if p < 0:
 		return
 	var pad: bool = cmd.src == "pad"
@@ -150,9 +171,9 @@ func on_command(cmd: Dictionary) -> void:
 		var delta := 1 if cmd.a == "NEXT" else (-1 if cmd.a == "PREV" else 0)
 		if delta != 0:
 			if cpu_side:
-				Session.away_num = _wrap(Session.away_num + delta)
+				Session.away_num = _step_team(Session.away_num, delta, Session.home_num)
 			else:
-				Session.home_num = _wrap(Session.home_num + delta)
+				Session.home_num = _step_team(Session.home_num, delta, Session.away_num)
 		return
 	if cmd.a == "PICK" and cmd.i == 0:
 		_ready[p] = not _ready[p]
@@ -162,9 +183,9 @@ func on_command(cmd: Dictionary) -> void:
 	var d := 1 if cmd.a == "NEXT" else (-1 if cmd.a == "PREV" else 0)
 	if d != 0:
 		if p == Controls.P1:
-			Session.home_num = _wrap(Session.home_num + d)
+			Session.home_num = _step_team(Session.home_num, d, Session.away_num)
 		else:
-			Session.away_num = _wrap(Session.away_num + d)
+			Session.away_num = _step_team(Session.away_num, d, Session.home_num)
 
 
 ## Controller PREV/NEXT come from both the bumpers and the D-pad; vs CPU the bumpers pick

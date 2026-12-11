@@ -9,6 +9,8 @@ throw, run, rush the passer, and return kicks yourself, with every player on the
 - **Line play:** pass-rush moves (bull, swim, spin, rip, club, chop, cross chop, long arm) and line stunts (TE, ET, twist).
 - **Pre-snap:** motion with the stick, switch players with the D-pad, coach play suggestions based on personnel, formation and situation.
 - **Penalties:** 20+ pro-style penalties with accept/decline (A accepts, X declines).
+- **2 players:** one player on offense (and kicking), the other on defense (and returning kicks). Needs a controller: keyboard + controller, or two controllers.
+- **Jersey select:** pick home, away or alternate uniforms before each game; clashing colors switch automatically.
 - **Kicking:** a kick meter that shows where the ball will come down. Kickoffs use modern dynamic-kickoff rules.
 - **Franchise mode:** a 32-team league with drafts, trades, injuries, awards, an All-Star Game, the Pigskin Bowl and a Hall of Fame. Schedules are built with a pro-style rotation formula.
 - **Sim mode:** call the plays and watch them, or supersim to the end of a drive, quarter or game.
@@ -20,6 +22,7 @@ Download the latest build from the **Releases** page:
 
 Pick **Play Now**, choose your team and an opponent, then call the plays and play every snap.
 A controller works best (Xbox/PlayStation layout); the keyboard works too.
+For **2 Players**, plug in a controller first: with one controller, Player 1 uses the keyboard and Player 2 the controller.
 
 ## Run from source
 Open `project.godot` in Godot 4.5+ and press F5, or:

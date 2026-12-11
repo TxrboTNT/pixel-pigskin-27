@@ -18,7 +18,9 @@ extends RefCounted
 ##   QB: 1-5 / (X)(Y)(B) RB LB throw to that receiver; ball carrier: SPACE / (A) juke;
 ##   defense: SPACE / (A) dive, Q / (X) switch to the defender nearest the ball
 ##   quit       ESC (twice)                 Start (twice)
-## In a 1-player game every controller drives player 1.
+## In a 1-player game every controller drives player 1. 2 players need a controller: with one,
+## the keyboard is player 1 and the controller player 2; with two, controller 1 (and the
+## keyboard) is player 1 and controller 2 is player 2. Sharing one keyboard isn't supported.
 
 const P1 := 0
 const P2 := 1
@@ -64,7 +66,14 @@ static func pad_for(player: int) -> int:
 	var pads := _pads()
 	if Session.vs_cpu:
 		return pads[0] if player == P1 and pads.size() > 0 else -1
+	if pads.size() == 1:
+		return pads[0] if player == P2 else -1      # keyboard = P1, the controller = P2
 	return pads[player] if player < pads.size() else -1
+
+
+## Whether a 2-player game can be played (it needs at least one controller).
+static func two_player_ok() -> bool:
+	return _pads().size() >= 1
 
 
 static func has_pad(player: int) -> bool:
@@ -75,6 +84,8 @@ static func player_of_device(device: int) -> int:
 	if Session.vs_cpu:
 		return P1
 	var pads := _pads()
+	if pads.size() == 1:
+		return P2 if device == pads[0] else -1
 	var idx := pads.find(device)
 	return idx if idx >= 0 and idx < 2 else -1
 
@@ -172,6 +183,8 @@ static func translate(event: InputEvent) -> Array:
 			return out
 		var code := k.physical_keycode if k.physical_keycode != KEY_NONE else k.keycode
 		for p in 2:
+			if p == P2 and not Session.vs_cpu and _pads().size() >= 1:
+				continue          # 2 players: player 2 is on a controller, the keyboard is player 1's
 			var slot: int = OPTION_KEYS[p].find(code)
 			if slot >= 0:
 				out.append({p = p, a = "PICK", i = slot, src = "key"})

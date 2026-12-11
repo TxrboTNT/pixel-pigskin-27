@@ -1,13 +1,14 @@
 class_name CoinTossScreen
 extends Screen
 ## Coin toss (also used before overtime).
+##   KIT     pick your jerseys (before the game, not overtime); the CPU avoids a clash
 ##   CALL    the away team (player 2 / CPU) calls heads or tails
 ##   CHOOSE  the winner picks receive or defer
 ##   SIDE    the loser picks which end of the field to start on
 ##   READY   continue enters the game
 ## Each player answers with their own pick keys (P1: Q/W, P2: I/O, controller: X/Y).
 
-enum Step { CALL, CHOOSE, SIDE, READY }
+enum Step { KIT, CALL, CHOOSE, SIDE, READY }
 
 const FLIP_TIME := 1700.0
 
@@ -27,6 +28,10 @@ var _cpu_wait := 1400.0
 func enter() -> void:
 	main.play_music("theme.wav")
 	_step = Step.CALL
+	if not Session.overtime_toss:
+		Session.default_kits()
+		if Session.kit_step:
+			_step = Step.KIT
 	_coin_heads = randf() < 0.5
 	_flip_ms = 0
 	_cpu_wait = 1400
@@ -48,7 +53,7 @@ func tick(delta_ms: float) -> void:
 		_flip_ms = maxf(0, _flip_ms - delta_ms)
 		return
 	# The CPU makes its coin-toss decisions after a short pause.
-	if _step != Step.READY and _is_cpu(_actor()):
+	if _step != Step.READY and _step != Step.KIT and _is_cpu(_actor()):
 		_cpu_wait -= delta_ms
 		if _cpu_wait <= 0:
 			_decide(randf() < (0.4 if _step == Step.CHOOSE else 0.5))   # usually defers
@@ -83,6 +88,9 @@ func _actor() -> int:
 func render(g: Gfx) -> void:
 	g.rect(0, 0, Layout.WIDTH, Layout.height + 400, BG)
 	var cx := Layout.WIDTH / 2.0
+	if _step == Step.KIT:
+		_draw_kits(g)
+		return
 	g.text_centered(Fonts.title, "OVERTIME COIN TOSS" if Session.overtime_toss else "COIN TOSS", cx, 40, Color.WHITE)
 	_draw_team(g, Controls.P1, Layout.WIDTH * 0.2)
 	_draw_team(g, Controls.P2, Layout.WIDTH * 0.8)
@@ -156,7 +164,67 @@ func _draw_coin(g: Gfx, cx: float, cy: float) -> void:
 	CoinArt.draw(g, Session.home_team, show_heads, cx, cy - lift, r, squash)
 
 
+## The jersey step: each team's player in the kit it will wear, yours with arrows to change it.
+func _draw_kits(g: Gfx) -> void:
+	var cx := Layout.WIDTH / 2.0
+	g.text_centered(Fonts.title, "PICK YOUR JERSEYS", cx, 70, Color.WHITE)
+	for player in [Controls.P1, Controls.P2]:
+		var t := _team(player)
+		if t == null:
+			continue
+		var x := Layout.WIDTH * (0.3 if player == Controls.P1 else 0.7)
+		var kit := Session.kit_for(t)
+		var label := "CPU" if _is_cpu(player) else ("YOU" if Session.vs_cpu else "PLAYER %d" % (player + 1))
+		var where := "HOME" if t == Session.home_team else "AWAY"
+		g.text_centered(Fonts.stat_header, label + "  -  " + where, x, 160, MUTED)
+		g.text_centered(Fonts.menu, t.name.to_upper(), x, 180, Color.WHITE)
+		# Two players side by side (a back with a low number, a lineman with a high one).
+		var hh := 250.0
+		var px := hh / float(PixelSprites.H)
+		var sw := PixelSprites.W * px
+		for i in 2:
+			var tex := PixelSprites.frame(t, kit, i + 1, "front", "fb_stand", "fb_down", 0, false, false)
+			var sx := x - sw * 1.05 + i * sw * 1.1
+			var sy := 236.0
+			g.oval(sx + sw * 0.08, sy + hh - px * 1.6, sw * 0.84, px * 3.2, Color(0, 0, 0, 0.35))
+			g.image(tex, sx, sy, sw, hh)
+			PixelSprites.draw_number(g, ["12", "77"][i], sx, sy, px, PixelSprites.palette(t, kit, 1)["N"], 0)
+		var name: String = Session.KIT_NAMES.get(kit, kit)
+		if _is_cpu(player):
+			g.text_centered(Fonts.menu, name, x, 514, Color.WHITE)
+		else:
+			KeyHint.draw_centered(g, Fonts.menu, "%s   %s   %s" % [Controls.prev_cap(player), name, Controls.next_cap(player)], x, 514, ACCENT)
+	g.text_centered(Fonts.runpass, "The CPU switches jerseys if yours would look too much like theirs." if Session.vs_cpu
+			else "If your jerseys would look too much alike, the other team switches.", cx, 584, MUTED)
+	KeyHint.draw_centered(g, Fonts.menu, "Press " + Controls.continue_cap() + " to go to the coin toss", cx, 648, ACCENT)
+
+
+## Cycle the user's kit (skipping any that would clash with the CPU's), then let the
+## CPU change if it still clashes.
+func _cycle_kit(player: int, d: int) -> void:
+	var t := _team(player)
+	var home := t == Session.home_team
+	var cur: String = Session.home_kit if home else Session.away_kit
+	var i := Session.KITS.find(cur)
+	i = posmod(i + d, Session.KITS.size())
+	if home:
+		Session.home_kit = Session.KITS[i]
+	else:
+		Session.away_kit = Session.KITS[i]
+	Session.fix_clash(home)
+
+
 func on_command(cmd: Dictionary) -> void:
+	if _step == Step.KIT:
+		if cmd.a == "CONTINUE" or (cmd.a == "PICK" and cmd.i == 0):
+			_step = Step.CALL
+			_cpu_wait = 1400
+		elif cmd.a == "NEXT" or cmd.a == "PREV":
+			var who: int = cmd.get("p", Controls.P1)
+			if who < 0 or _is_cpu(who):
+				who = Controls.P1
+			_cycle_kit(who, 1 if cmd.a == "NEXT" else -1)
+		return
 	if _flip_ms > 0:
 		return   # let the coin land first
 	if _step == Step.READY:

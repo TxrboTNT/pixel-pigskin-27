@@ -325,32 +325,36 @@ const SKIN := [[Color8(214, 168, 132), Color8(184, 136, 104)], [Color8(156, 104,
 static var _cache := {}
 
 
-## The colors a team wears: home = its colors, road = white jerseys.
-static func palette(t: Team, home: bool, tone: int) -> Dictionary:
+## The colors a team wears in a kit: "COLOR" its colors, "WHITE" road whites, "ALT" alternates.
+static func palette(t: Team, kit: String, tone: int) -> Dictionary:
+	var home := kit == "COLOR"
 	var helmet: Color = t.primary if Gfx.luminance(t.primary) < 0.8 else t.alt
 	var trim: Color = t.secondary
 	if absf(Gfx.luminance(trim) - Gfx.luminance(t.primary)) < 0.12:
 		trim = t.alt
-	var jersey: Color = t.primary if home else Color8(242, 242, 240)
-	if not home:
+	var jersey: Color = Session.jersey_color(t, kit)
+	if kit == "WHITE":
 		trim = t.primary if Gfx.luminance(t.primary) < 0.75 else t.alt
+	elif kit == "ALT":
+		trim = Color.WHITE if Gfx.luminance(jersey) < 0.55 else Color8(24, 24, 28)
 	var pants: Color = (t.alt if Gfx.luminance(t.alt) > 0.45 else Color8(236, 236, 232)) if home else Color8(232, 232, 228)
+	var num: Color = trim if kit != "WHITE" else (t.primary if Gfx.luminance(t.primary) < 0.75 else t.alt)
 	var stripe: Color = Color.WHITE if Gfx.luminance(helmet) < 0.5 else trim
 	var sk: Array = SKIN[tone % SKIN.size()]
 	return {
 		"o": Color8(24, 20, 26), "H": helmet, "h": helmet.darkened(0.32), "S": stripe, "m": Color8(176, 178, 186),
 		"e": Color8(18, 18, 22), "K": sk[0], "k": sk[1], "J": jersey, "j": jersey.darkened(0.18), "T": trim,
 		"P": pants, "p": pants.darkened(0.16), "W": t.primary if home else trim, "C": Color8(30, 30, 34),
-		"B": Color8(130, 66, 28), "L": Color.WHITE,
+		"B": Color8(130, 66, 28), "L": Color.WHITE, "N": num,
 	}
 
 
 ## A frame: view, legs, arms, upper-body drop (crouching), the ball (carried / none), mirrored.
-static func frame(t: Team, home: bool, tone: int, view: String, legs: String, arms: String, drop: int, ball: bool, flip: bool) -> ImageTexture:
-	var key := "%s|%s|%d|%s|%s|%s|%d|%s|%s" % [t.abbr, home, tone, view, legs, arms, drop, ball, flip]
+static func frame(t: Team, kit: String, tone: int, view: String, legs: String, arms: String, drop: int, ball: bool, flip: bool) -> ImageTexture:
+	var key := "%s|%s|%d|%s|%s|%s|%d|%s|%s" % [t.abbr, kit, tone, view, legs, arms, drop, ball, flip]
 	if _cache.has(key):
 		return _cache[key]
-	var pal := palette(t, home, tone)
+	var pal := palette(t, kit, tone)
 	var img := _compose(pal, view, legs, arms, drop, ball)
 	if flip:
 		img.flip_x()

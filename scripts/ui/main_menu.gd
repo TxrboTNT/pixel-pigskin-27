@@ -1,6 +1,6 @@
 class_name MainMenu
 extends Screen
-## The main menu: PLAY NOW (a game: 1 player vs CPU or 2 players), GAME MODES (Franchise:
+## The main menu: PLAY NOW (1 player vs CPU), 2 PLAYERS (needs a controller), GAME MODES (Franchise:
 ## Be a GM) and FEATURES (Rosters), plus a team picker for a new franchise / the rosters.
 ##
 ##   up / down: W / S, arrows, D-pad      select: ENTER / SPACE, (A)      back: ESC, (B)
@@ -48,6 +48,8 @@ func _items() -> Array:
 	match state:
 		"main":
 			return [["PLAY NOW", "Jump right into a game: pick your team and an opponent, then kick off.", "vs_cpu"],
+					["2 PLAYERS", "Head to head: one of you on offense, the other on defense, every snap. Keyboard + controller, or two controllers."
+							if Controls.two_player_ok() else "Connect a controller to play 2 players (keyboard + controller, or two controllers).", "two_player"],
 					["GAME MODES", "Franchise: run a team for as many seasons as you want.", "modes"],
 					["FEATURES", "Rosters and depth charts for every team.", "features"]]
 		"modes":
@@ -111,6 +113,10 @@ func _activate() -> void:
 		"vs_cpu":
 			Session.vs_cpu = true
 			main.go("teams")
+		"two_player":
+			if Controls.two_player_ok():
+				Session.vs_cpu = false
+				main.go("teams")
 		"continue":
 			if Franchise.current == null:
 				Franchise.load_save()
